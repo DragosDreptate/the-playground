@@ -55,14 +55,16 @@ visibles sur l'Explorer  : 0
 
 ### 5.1 Repartir d'une base maîtrisée
 
-Deux façons d'obtenir l'isolation, à arbitrer (**D1**) :
+**D1 tranchée (18/09/2026) : option A, purge puis seed.** La branche Neon reste clonée de `dev`, et le `globalSetup` vide les données avant de seeder. Motif : l'option B déplace le problème de la fraîcheur des données vers celle du schéma, où l'échec serait plus opaque à diagnostiquer.
+
+Les deux options envisagées :
 
 | Option | Principe | Pour | Contre |
 |---|---|---|---|
-| **A — Purge puis seed** | Garder `parent: dev` (schéma toujours à jour), mais **vider les données** en tête de `globalSetup` avant de seeder | Aucun changement d'infra, schéma gratuit | Une purge est une opération dangereuse : exige un garde-fou (voir 5.3) |
+| **A — Purge puis seed** ✅ | Garder `parent: dev` (schéma toujours à jour), mais **vider les données** en tête de `globalSetup` avant de seeder | Aucun changement d'infra, schéma gratuit | Une purge est une opération dangereuse : exige un garde-fou (voir 5.3) |
 | **B — Branche de référence** | Faire pointer `parent` sur une branche Neon dédiée, stable et vide de données | Isolation par construction, aucune purge | Le schéma doit y être poussé à chaque migration, sinon la CI casse avec un message obscur |
 
-Recommandation : **A**, parce que B déplace le problème de fraîcheur de la donnée vers le schéma, où l'échec serait plus difficile à diagnostiquer.
+⚠️ **Conséquence directe à ne pas manquer** : en local, `pnpm test:e2e` pointe sur la base de développement. Une purge sans discernement y effacerait le travail en cours. Le garde-fou de la section 5.3 n'est donc pas une précaution de confort, c'est ce qui rend l'option A acceptable. Tant qu'il n'est pas en place et testé, la purge ne doit pas être branchée.
 
 ### 5.2 Un jeu de données de test autonome, qui couvre aussi les surfaces publiques
 
@@ -100,7 +102,7 @@ Constat séparé, à traiter ailleurs ou pas du tout : ses dates sont absolues e
 
 ## 6. Décisions ouvertes
 
-- **D1** : purge puis seed sur une branche clonée de `dev` (recommandé), ou branche Neon de référence dédiée.
+- ~~**D1**~~ *(tranchée le 18/09/2026)* : purge puis seed sur une branche clonée de `dev`. Détail et garde-fou en sections 5.1 et 5.3.
 - ~~**D2**~~ *(tranchée, section 5.2)* : suffixe dédié aux tests E2E, ni `@test.playground` (exclu de l'Explorer) ni `@demo.playground` (vitrine de production).
 - ~~**D3**~~ *(hors périmètre)* : le seed démo n'est pas modifié par ce chantier.
 
