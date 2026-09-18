@@ -12,7 +12,9 @@ Trois mécanismes se superposent, et c'est leur articulation qui pose problème.
 
 **Le `globalSetup` seede les données de test.** `tests/e2e/global-setup.ts` exécute `pnpm db:seed-test-data` avant la suite, puis génère les états d'authentification. Ce seed est **idempotent** et utilise des **dates relatives** (`daysFromNow`), donc il ne vieillit pas. Tous ses comptes sont en `@test.playground`.
 
-**Le seed démo est indépendant.** `db:seed-demo-data` peuple une vitrine de six communautés publiques. Il n'est **pas** appelé par le `globalSetup`, et ses dates sont **absolues et codées en dur** (`2026-01-16`, `2026-03-19`, `2026-04-09`…, 32 occurrences). Il possède une variante `:prod`, donc ces données existent aussi en production.
+**Le seed démo n'appartient pas à ce chantier.** `db:seed-demo-data` peuple une vitrine de six communautés publiques. Ce sont des **données de production** : `db-seed-demo-data-prod.sh` les injecte dans la branche Neon de prod, et `community-card.tsx:80` leur appose un badge « Démo » visible des visiteurs. Il n'est pas appelé par le `globalSetup`.
+
+⚠️ **À ne surtout pas mélanger avec les tests.** Les tests E2E ne doivent ni dépendre de ces données, ni les produire, ni les modifier : coupler l'outillage de test à une vitrine publique ferait d'un changement de test un changement de production. Si les tests Explorer se sont retrouvés à en dépendre, c'est un accident (voir section 2), pas une conception.
 
 ## 2. La contradiction centrale
 
@@ -39,8 +41,8 @@ visibles sur l'Explorer  : 0
 ## 3. Les trois défauts à corriger
 
 1. **Dépendance à une base mouvante.** `parent: dev` fait de l'état local une entrée de la CI. Un nettoyage, un test manuel, une suppression, et la CI d'une PR sans rapport tombe.
-2. **Données qui vieillissent.** Les dates absolues du seed démo sont toutes dépassées. Les rejouer ne répare rien : il faut du relatif, comme le fait déjà le seed de test.
-3. **Angle mort de l'Explorer.** Aucun jeu de données maîtrisé n'alimente les surfaces publiques, parce que le seul disponible en est exclu par conception.
+2. **Angle mort de l'Explorer.** Aucun jeu de données **de test** n'alimente les surfaces publiques, parce que le seul disponible en est exclu par conception. Faute de mieux, les tests se sont rabattus sur ce qui traînait en base.
+3. **Couplage accidentel à la production.** La conséquence du point précédent : la vitrine démo, qui est une donnée de production, sert de filet à des tests. Aucun des deux côtés ne le sait, et rien ne le documente.
 
 ## 4. Principes de la cible
 
@@ -62,13 +64,23 @@ Deux façons d'obtenir l'isolation, à arbitrer (**D1**) :
 
 Recommandation : **A**, parce que B déplace le problème de fraîcheur de la donnée vers le schéma, où l'échec serait plus difficile à diagnostiquer.
 
-### 5.2 Un jeu de données unique, relatif, et visible
+### 5.2 Un jeu de données de test autonome, qui couvre aussi les surfaces publiques
 
-Le `globalSetup` doit produire **toutes** les données dont la suite a besoin, y compris pour les surfaces publiques :
+Le `globalSetup` doit produire **toutes** les données dont la suite a besoin. Aucune donnée de production, démo comprise, n'entre dans ce périmètre.
 
-- Fusionner l'intention du seed démo dans le seed E2E, avec des **dates relatives**.
-- Prévoir explicitement au moins **une communauté publique dont l'hôte n'est pas un compte de test**, portant plusieurs événements à venir, pour couvrir l'Explorer. Le suffixe à retenir est à arbitrer (**D2**) : réutiliser `@demo.playground`, qui n'est pas exclu mais se mélange à la vitrine de production, ou introduire un suffixe dédié, qui demande de vérifier chaque filtre existant.
-- Aligner le commentaire du fixture `PUBLIC_CIRCLE` sur la réalité, ou le faire pointer sur cette nouvelle communauté.
+Le seul manque à combler est une **communauté publique visible de l'Explorer**, portant plusieurs événements à venir. Elle ne peut pas utiliser `@test.playground`, que `excludeTestHostFilter` masque.
+
+**Suffixe dédié, par exemple `@e2e.playground`** (D2 tranchée) :
+
+- il n'est pas exclu de l'Explorer, donc la donnée est visible ;
+- il n'est créé que par le `globalSetup`, donc jamais en production, contrairement à `@test.playground` dont une variante `:prod` existe ;
+- il ne touche pas `@demo.playground`, qui reste la vitrine de production.
+
+Écartées : réutiliser `@demo.playground` (couple les tests à la production), et rendre `excludeTestHostFilter` conditionnel à l'environnement (la CI cesserait alors de tester le comportement réel de la production).
+
+⚠️ **Vérification obligatoire avant d'implémenter** : passer en revue tous les filtres qui discriminent sur le domaine d'email (`explorer-filters.ts`, l'envoi d'emails via `isDemoEmail`, les gardes d'admin, les crons de score) et décider explicitement, pour chacun, du sort du nouveau suffixe. Un suffixe inconnu des gardes d'envoi d'emails, par exemple, enverrait de vrais emails pendant les tests.
+
+Enfin, aligner le fixture `PUBLIC_CIRCLE`, dont le commentaire annonce aujourd'hui un usage Explorer que le filtre rend impossible.
 
 ### 5.3 Garde-fou de purge (si option A)
 
@@ -80,15 +92,17 @@ Une purge de données est la seule opération de ce chantier capable de détruir
 
 Le mode d'échec doit être **fail-closed** : dans le doute, on ne purge pas.
 
-### 5.4 Ce que le seed démo devient
+### 5.4 Le seed démo n'est pas touché
 
-Le seed démo garde sa fonction de **vitrine** (il a une variante production). Ses dates doivent passer en relatif pour la même raison : une vitrine dont tous les événements sont passés est un défaut visible par les visiteurs. C'est un changement qui touche la production, donc à valider séparément (**D3**).
+Il reste ce qu'il est : une vitrine de production. Ce chantier le laisse strictement en l'état, et supprime la dépendance accidentelle qu'avaient les tests envers lui.
+
+Constat séparé, à traiter ailleurs ou pas du tout : ses dates sont absolues et toutes dépassées (`2026-01-16`, `2026-03-19`…, 32 occurrences), donc la vitrine affiche des événements passés. C'est un **sujet produit**, sans lien avec les tests. Consigné en section 9.
 
 ## 6. Décisions ouvertes
 
 - **D1** : purge puis seed sur une branche clonée de `dev` (recommandé), ou branche Neon de référence dédiée.
-- **D2** : quel suffixe pour les comptes dont les données doivent être visibles sur l'Explorer — `@demo.playground` réutilisé, ou un suffixe dédié.
-- **D3** : passer le seed démo en dates relatives, sachant que cela touche aussi la vitrine de production.
+- ~~**D2**~~ *(tranchée, section 5.2)* : suffixe dédié aux tests E2E, ni `@test.playground` (exclu de l'Explorer) ni `@demo.playground` (vitrine de production).
+- ~~**D3**~~ *(hors périmètre)* : le seed démo n'est pas modifié par ce chantier.
 
 ## 7. Ce qui ne change pas
 
@@ -110,5 +124,6 @@ Vérifications attendues :
 ## 9. Hors périmètre, consigné
 
 - **Le correctif du 18/09** est un pansement daté : trois événements démo ont été injectés dans `dev` (`demo-explorer-10j`, `-20j`, `-31j`) pour débloquer la CI. Ils seront périmés dans un mois et la panne reviendra à l'identique. Ce chantier les rend inutiles.
+- **La vitrine démo affiche des événements passés** en production, ses 32 dates étant absolues et dépassées. Sujet produit, indépendant des tests : à arbitrer séparément.
 - **La fragilité des locators** de `explore.spec.ts` (`button, [role='tab'], a` filtré puis `.first()`) n'est pas en cause ici, mais reste un sujet distinct.
 - **Le test `explore.spec.ts:53`** a montré une page Communauté au `<main>` vide lors d'un échec intermittent. Non diagnostiqué, sans lien établi avec la donnée.
