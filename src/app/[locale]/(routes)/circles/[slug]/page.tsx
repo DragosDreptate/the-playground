@@ -614,7 +614,12 @@ export default async function PublicCirclePage({
             pastLabel={t("detail.pastMoments")}
             upcomingAction={
               circleIndexable ? (
-                <CircleCalendarSubscribeMenu circleSlug={circle.slug} appUrl={appUrl} />
+                <CircleCalendarSubscribeMenu
+                  circleId={circle.id}
+                  circleSlug={circle.slug}
+                  circleName={circle.name}
+                  appUrl={appUrl}
+                />
               ) : undefined
             }
             inlineActionOnMobile
