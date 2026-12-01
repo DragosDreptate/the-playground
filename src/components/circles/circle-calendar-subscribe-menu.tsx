@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import posthog from "posthog-js";
 import { CalendarSync, Check, ChevronDown, Link as LinkIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,9 +16,13 @@ import { routing } from "@/i18n/routing";
 import { GoogleCalendarIcon } from "@/components/moments/add-to-calendar-menu";
 
 type Props = {
+  circleId: string;
   circleSlug: string;
+  circleName: string;
   appUrl: string;
 };
+
+type SubscribeMethod = "google" | "apple" | "copy_link";
 
 const COPIED_FEEDBACK_MS = 2000;
 
@@ -34,7 +39,7 @@ function AppleIcon() {
  * Propose un abonnement (pas un téléchargement) : l'agenda relit le flux et
  * suit les ajouts, changements et annulations.
  */
-export function CircleCalendarSubscribeMenu({ circleSlug, appUrl }: Props) {
+export function CircleCalendarSubscribeMenu({ circleId, circleSlug, circleName, appUrl }: Props) {
   const t = useTranslations("Circle.calendarFeed");
   const locale = useLocale();
   const [open, setOpen] = useState(false);
@@ -60,6 +65,17 @@ export function CircleCalendarSubscribeMenu({ circleSlug, appUrl }: Props) {
   const webcalUrl = feedUrl.replace(/^https?:\/\//, "webcal://");
   const googleUrl = `https://calendar.google.com/calendar/render?cid=${encodeURIComponent(webcalUrl)}`;
 
+  // Mesure l'intention (le choix d'une option), pas l'abonnement effectif :
+  // la confirmation se passe dans l'agenda, hors de portée du site.
+  const trackSubscribe = (method: SubscribeMethod) => {
+    posthog.capture("circle_calendar_subscribed", {
+      circle_id: circleId,
+      circle_slug: circleSlug,
+      circle_name: circleName,
+      method,
+    });
+  };
+
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
     if (!next) {
@@ -77,6 +93,7 @@ export function CircleCalendarSubscribeMenu({ circleSlug, appUrl }: Props) {
       // navigator.clipboard indisponible (HTTP, anciens navigateurs) — silencieux
       return;
     }
+    trackSubscribe("copy_link");
     setCopied(true);
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => handleOpenChange(false), COPIED_FEEDBACK_MS);
@@ -106,13 +123,13 @@ export function CircleCalendarSubscribeMenu({ circleSlug, appUrl }: Props) {
           if (lastInputRef.current === "pointer") event.preventDefault();
         }}
       >
-        <DropdownMenuItem asChild>
+        <DropdownMenuItem asChild onSelect={() => trackSubscribe("google")}>
           <a href={googleUrl} target="_blank" rel="noopener noreferrer">
             <GoogleCalendarIcon />
             {t("google")}
           </a>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild>
+        <DropdownMenuItem asChild onSelect={() => trackSubscribe("apple")}>
           <a href={webcalUrl}>
             <AppleIcon />
             {t("apple")}
