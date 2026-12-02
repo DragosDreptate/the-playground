@@ -35,3 +35,8 @@ Protéger le **sign-in** (les 4 flux : Google, GitHub, LinkedIn, email/magic lin
   - **Fail-open** : sur panne BotID, les bots passent (mitigé par blocklist + domaines jetables).
   - Couvre le sign-in, **pas tout** : une fois authentifié, `contact-hosts` reste ouvert (rate limit 2/h). Durcissements complémentaires à envisager si un vecteur non authentifié apparaît.
 - **Piège connu** : le challenge est servi via des rewrites proxy first-party dont le préfixe doit rester exclu du matcher `src/middleware.ts` (sinon next-intl renvoie le challenge en 404 → faux positifs massifs, cf. incident du 15/06 corrigé en PR #540).
+
+## Évolutions
+
+- **2026-06-19** : BotID repassé en `observe` (faux positifs), cf. `spec/decisions.md`.
+- **2026-12-02** : une **signature de robot connue** est bloquée dans `evaluateBotSignIn` et dans le callback `signIn` d'Auth.js (appel direct de l'endpoint), **quel que soit `BOTID_MODE`, `off` compris**. `off` ne coupe donc plus que BotID. Les events `bot_detected` portent désormais `detector` (`signature` ou `botid`) : filtrer dessus pour mesurer BotID seul. Cf. `spec/decisions.md`.

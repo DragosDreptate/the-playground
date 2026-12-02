@@ -26,6 +26,7 @@ import {
   extractDomain,
   isDisposableEmailDomain,
 } from "@/lib/email/disposable-domains";
+import { blockKnownBotSignature } from "@/infrastructure/security/bot-protection";
 
 // Validité du magic link. On le rend volontairement court (vs 24h par défaut
 // Auth.js) parce que le token est désormais réutilisable pendant cette fenêtre,
@@ -310,6 +311,21 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           email: user.email,
           provider: account.provider,
         });
+        return false;
+      }
+
+      // Signature de robot connue : même raison que ci-dessus, couvrir l'appel
+      // direct de `/api/auth/signin/resend`. Journalisée en `bot_detected`
+      // (PostHog) et non via reportRejectedSignIn, dont l'alerte Sentry par
+      // domaine ferait une avalanche face à un robot qui change d'adresse à
+      // chaque requête.
+      if (
+        account?.provider === "resend" &&
+        (await blockKnownBotSignature({
+          provider: "resend",
+          email: user.email ?? undefined,
+        }))
+      ) {
         return false;
       }
 

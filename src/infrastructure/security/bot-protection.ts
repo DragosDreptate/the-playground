@@ -41,9 +41,13 @@ export type BotBlockProvider = "google" | "github" | "linkedin" | "resend";
  * - `enforce` (défaut) : détecte, journalise **et bloque** le bot.
  * - `observe` : détecte et journalise, mais **laisse passer** — sert à mesurer le
  *   taux de faux positifs en prod sans pénaliser de vrais utilisateurs.
- * - `off` : kill switch — ne vérifie même pas (aucun appel BotID, aucun event).
+ * - `off` : kill switch de BotID — aucun appel BotID, aucune détection BotID
+ *   journalisée.
  *
  * Toute valeur absente ou invalide retombe sur `enforce` (sécurité par défaut).
+ * Le mode ne concerne QUE BotID : une signature de robot connue
+ * (`hasKnownBotSignature`) est bloquée et journalisée dans tous les modes, `off`
+ * compris (décision du 2026-12-02 dans spec/decisions.md).
  */
 export type BotIdMode = "enforce" | "observe" | "off";
 
@@ -53,34 +57,79 @@ export function getBotIdMode(): BotIdMode {
 }
 
 /**
- * Évalue une tentative de sign-in vis-à-vis de BotID, en respectant `BOTID_MODE`.
+ * Signature d'un robot connu : user-agent entouré de guillemets
+ * (`"Mozilla/5.0 …"`). Aucun navigateur n'envoie ce format, c'est un défaut de
+ * configuration de l'outil d'automatisation. Repéré le 2026-11-28 sur un robot
+ * qui fait envoyer des liens magiques à des adresses tierces, jamais vu avant
+ * sur 90 jours de trafic. Un humain ne peut pas la porter : le blocage ne
+ * dépend donc pas de `BOTID_MODE` (cf. GHSA-8vjq-xhxv-9m5j).
+ */
+export function hasKnownBotSignature(userAgent: string): boolean {
+  return userAgent.startsWith('"');
+}
+
+/** Ce qui a classé la requête comme bot, journalisé dans `bot_detected`. */
+type BotDetector = "signature" | "botid";
+
+/**
+ * Refuse une requête qui porte une signature de robot connue : journalise la
+ * détection (`bot_detected`, `detector: "signature"`) et renvoie `true` si
+ * l'appelant doit bloquer. Deux appelants : `evaluateBotSignIn` (formulaires de
+ * connexion) et le callback `signIn` d'Auth.js, qui couvre l'appel direct de
+ * l'endpoint `/api/auth/signin/resend` sans passer par le formulaire.
+ */
+export async function blockKnownBotSignature(input: {
+  provider: BotBlockProvider;
+  email?: string;
+}): Promise<boolean> {
+  const { user_agent } = await getRequestObservability();
+  if (!hasKnownBotSignature(user_agent)) return false;
+  await recordBotDetection({
+    ...input,
+    mode: getBotIdMode(),
+    detector: "signature",
+    blocked: true,
+  });
+  return true;
+}
+
+/**
+ * Évalue une tentative de sign-in : signature de robot connue, puis BotID selon
+ * `BOTID_MODE`.
  *
  * Retourne `shouldBlock` : l'appelant bloque (redirect OAuth / état d'erreur
- * email) seulement si vrai. Toute détection (modes `enforce` et `observe`) est
- * journalisée via `recordBotDetection`. En mode `off`, aucun appel BotID n'est
- * fait et rien n'est journalisé.
+ * email) seulement si vrai.
+ * - Signature connue (`hasKnownBotSignature`) : bloquée dans tous les modes,
+ *   sans appel BotID.
+ * - BotID : toute détection (modes `enforce` et `observe`) est journalisée ; en
+ *   mode `off`, aucun appel BotID n'est fait et rien n'est journalisé.
  */
 export async function evaluateBotSignIn(input: {
   provider: BotBlockProvider;
   email?: string;
 }): Promise<{ shouldBlock: boolean }> {
+  if (await blockKnownBotSignature(input)) return { shouldBlock: true };
+
   const mode = getBotIdMode();
   if (mode === "off") return { shouldBlock: false };
 
   if (!(await isLikelyBot())) return { shouldBlock: false };
 
-  await recordBotDetection({ ...input, mode });
-  return { shouldBlock: mode === "enforce" };
+  const blocked = mode === "enforce";
+  await recordBotDetection({ ...input, mode, detector: "botid", blocked });
+  return { shouldBlock: blocked };
 }
 
 /**
- * Journalise une détection BotID dans PostHog (event `bot_detected`).
+ * Journalise une détection de bot dans PostHog (event `bot_detected`).
  *
  * Objectif : mesurer le taux de détection et distinguer un faux positif récurrent
  * (ex. profil Firefox/Linux mal classé) d'une vraie attaque, sans avoir à
  * corréler à la main les navigations `?error=BotDetected` dans PostHog. La
- * propriété `blocked` distingue un vrai blocage (`enforce`) d'une simple
- * observation (`observe`).
+ * propriété `blocked` distingue un vrai blocage d'une simple observation
+ * (`observe`). La propriété `detector` distingue la signature connue de BotID :
+ * des détections `botid` qui réapparaissent sur la connexion par email alors
+ * que la signature est bloquée indiquent que le robot s'est adapté.
  *
  * - Le contexte (user-agent, referer, locale, `distinct_id` navigateur) est lu
  *   **dans le request context**, avant `after()`, pour rester fiable.
@@ -94,7 +143,9 @@ export async function evaluateBotSignIn(input: {
 async function recordBotDetection(input: {
   provider: BotBlockProvider;
   email?: string;
-  mode: Exclude<BotIdMode, "off">;
+  mode: BotIdMode;
+  detector: BotDetector;
+  blocked: boolean;
 }): Promise<void> {
   // Télémétrie best-effort : ne doit JAMAIS faire échouer le sign-in. La collecte
   // de contexte (notamment getLocale, non protégé en interne contrairement à
@@ -108,8 +159,9 @@ async function recordBotDetection(input: {
 
     const properties = {
       provider: input.provider,
+      detector: input.detector,
       mode: input.mode,
-      blocked: input.mode === "enforce",
+      blocked: input.blocked,
       locale,
       user_agent,
       referer,
