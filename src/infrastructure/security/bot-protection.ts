@@ -41,11 +41,13 @@ export type BotBlockProvider = "google" | "github" | "linkedin" | "resend";
  * - `enforce` (défaut) : détecte, journalise **et bloque** le bot.
  * - `observe` : détecte et journalise, mais **laisse passer** — sert à mesurer le
  *   taux de faux positifs en prod sans pénaliser de vrais utilisateurs.
- * - `off` : kill switch — ne vérifie même pas (aucun appel BotID, aucun event).
+ * - `off` : kill switch de BotID — aucun appel BotID, aucune détection BotID
+ *   journalisée.
  *
  * Toute valeur absente ou invalide retombe sur `enforce` (sécurité par défaut).
- * Le mode ne concerne que BotID : une signature de robot connue
- * (`hasKnownBotSignature`) est bloquée quel que soit le mode.
+ * Le mode ne concerne QUE BotID : une signature de robot connue
+ * (`hasKnownBotSignature`) est bloquée et journalisée dans tous les modes, `off`
+ * compris (décision du 2026-12-02 dans spec/decisions.md).
  */
 export type BotIdMode = "enforce" | "observe" | "off";
 
@@ -70,6 +72,28 @@ export function hasKnownBotSignature(userAgent: string): boolean {
 type BotDetector = "signature" | "botid";
 
 /**
+ * Refuse une requête qui porte une signature de robot connue : journalise la
+ * détection (`bot_detected`, `detector: "signature"`) et renvoie `true` si
+ * l'appelant doit bloquer. Deux appelants : `evaluateBotSignIn` (formulaires de
+ * connexion) et le callback `signIn` d'Auth.js, qui couvre l'appel direct de
+ * l'endpoint `/api/auth/signin/resend` sans passer par le formulaire.
+ */
+export async function blockKnownBotSignature(input: {
+  provider: BotBlockProvider;
+  email?: string;
+}): Promise<boolean> {
+  const { user_agent } = await getRequestObservability();
+  if (!hasKnownBotSignature(user_agent)) return false;
+  await recordBotDetection({
+    ...input,
+    mode: getBotIdMode(),
+    detector: "signature",
+    blocked: true,
+  });
+  return true;
+}
+
+/**
  * Évalue une tentative de sign-in : signature de robot connue, puis BotID selon
  * `BOTID_MODE`.
  *
@@ -84,14 +108,9 @@ export async function evaluateBotSignIn(input: {
   provider: BotBlockProvider;
   email?: string;
 }): Promise<{ shouldBlock: boolean }> {
+  if (await blockKnownBotSignature(input)) return { shouldBlock: true };
+
   const mode = getBotIdMode();
-
-  const { user_agent } = await getRequestObservability();
-  if (hasKnownBotSignature(user_agent)) {
-    await recordBotDetection({ ...input, mode, detector: "signature", blocked: true });
-    return { shouldBlock: true };
-  }
-
   if (mode === "off") return { shouldBlock: false };
 
   if (!(await isLikelyBot())) return { shouldBlock: false };

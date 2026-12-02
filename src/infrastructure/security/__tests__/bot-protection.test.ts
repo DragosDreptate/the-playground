@@ -35,11 +35,57 @@ vi.mock("@/lib/posthog-server", () => ({
 }));
 
 import {
+  blockKnownBotSignature,
   evaluateBotSignIn,
   getBotIdMode,
   hasKnownBotSignature,
   isLikelyBot,
 } from "../bot-protection";
+
+describe("blockKnownBotSignature (formulaire et appel direct de l'endpoint Auth.js)", () => {
+  beforeEach(() => {
+    captureServerEvent.mockReset();
+    getLocale.mockReset();
+    getPosthogDistinctId.mockReset();
+    getRequestObservability.mockReset();
+    getLocale.mockResolvedValue("en");
+    getPosthogDistinctId.mockResolvedValue(null);
+  });
+
+  describe("given une requête qui porte la signature du robot", () => {
+    beforeEach(() => {
+      getRequestObservability.mockResolvedValue({
+        user_agent: '"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/158.0.0.0 Safari/537.36"',
+        referer: "unknown",
+      });
+    });
+
+    it("should demander le blocage et journaliser detector=signature", async () => {
+      await expect(
+        blockKnownBotSignature({ provider: "resend", email: "victim@example.com" })
+      ).resolves.toBe(true);
+      expect(captureServerEvent).toHaveBeenCalledWith(
+        "victim@example.com",
+        "bot_detected",
+        expect.objectContaining({ detector: "signature", blocked: true, email_domain: "example.com" })
+      );
+    });
+  });
+
+  describe("given un navigateur ordinaire", () => {
+    beforeEach(() => {
+      getRequestObservability.mockResolvedValue({
+        user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/158.0.0.0 Safari/537.36",
+        referer: "unknown",
+      });
+    });
+
+    it("should laisser passer sans rien journaliser", async () => {
+      await expect(blockKnownBotSignature({ provider: "resend" })).resolves.toBe(false);
+      expect(captureServerEvent).not.toHaveBeenCalled();
+    });
+  });
+});
 
 describe("hasKnownBotSignature", () => {
   it.each([
