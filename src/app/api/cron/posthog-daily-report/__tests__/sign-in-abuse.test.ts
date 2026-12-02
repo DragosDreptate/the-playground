@@ -111,10 +111,10 @@ describe("buildSignInAbuseSection", () => {
     expect(html.match(/indisponible/g)?.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("should pointer vers le dossier d'incident en cas d'alerte", () => {
+  it("should pointer vers l'advisory de suivi en cas d'alerte", () => {
     const html = buildSignInAbuseSection({ ...calmDay, detections: { signature: 0, botid: 12 } });
     expect(html).toContain("Activité suspecte");
-    expect(html).toContain("2026-12-02-incident-liens-magiques-robot.md");
+    expect(html).toContain("GHSA-8vjq-xhxv-9m5j");
   });
 });
 

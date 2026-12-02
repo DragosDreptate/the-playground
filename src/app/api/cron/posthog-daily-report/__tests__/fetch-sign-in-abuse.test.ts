@@ -26,7 +26,7 @@ vi.mock("@/infrastructure/services/audit/posthog-query", () => ({
   queryPostHog: (...a: unknown[]) => queryPostHog(...a),
 }));
 
-import { fetchSignInAbuseReport } from "../fetch-sign-in-abuse";
+import { collectSignInAbuseReport, fetchSignInAbuseReport } from "../fetch-sign-in-abuse";
 
 // Rapport du 02/12 à 9h07 (Paris) : couvre le 01/12, soit 30/11 23:00Z → 01/12 23:00Z.
 const NOW = new Date("2026-12-02T08:07:00Z");
@@ -161,6 +161,36 @@ describe("fetchSignInAbuseReport", () => {
       count.mockRejectedValue(new Error("neon down"));
       const report = await fetchSignInAbuseReport(NOW);
       expect(report.unfinishedAccounts).toBeNull();
+    });
+  });
+
+  describe("collectSignInAbuseReport (point d'entrée du cron)", () => {
+    const ALL_NULL = { magicLinks: null, unfinishedAccounts: null, detections: null };
+
+    it("should rendre la main au délai, toutes mesures indisponibles, si une source ne répond pas", async () => {
+      fetchMock.mockReturnValue(new Promise(() => {})); // Resend ne répond jamais
+      const report = await collectSignInAbuseReport({ now: NOW, deadlineMs: 20 });
+      expect(report).toEqual(ALL_NULL);
+      expect(captureMessage).toHaveBeenCalledWith(expect.stringContaining("abandonné"), "warning");
+    });
+
+    it("should renvoyer le rapport complet quand tout répond à temps", async () => {
+      fetchMock.mockResolvedValue(resendPage([], false));
+      queryPostHog.mockResolvedValue([[2, 0]]);
+      const report = await collectSignInAbuseReport({ now: NOW, deadlineMs: 1_000 });
+      expect(report).toEqual({
+        magicLinks: { sent: 0, toUnknownAddresses: 0 },
+        unfinishedAccounts: 0,
+        detections: { signature: 2, botid: 0 },
+      });
+      expect(captureMessage).not.toHaveBeenCalled();
+    });
+
+    it("should ne jamais lever, même sur une erreur inattendue", async () => {
+      fetchMock.mockResolvedValue(resendPage([], false));
+      queryPostHog.mockRejectedValue(new Error("inattendu"));
+      await expect(collectSignInAbuseReport({ now: NOW, deadlineMs: 1_000 })).resolves.toEqual(ALL_NULL);
+      expect(captureException).toHaveBeenCalled();
     });
   });
 

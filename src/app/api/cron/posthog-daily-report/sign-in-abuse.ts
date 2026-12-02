@@ -128,7 +128,9 @@ export function parseResendTimestamp(createdAt: string): Date | null {
 
 // ─── Rendu ──────────────────────────────────────────────────────
 
-const INCIDENT_DOC = "spec/security/2026-12-02-incident-liens-magiques-robot.md";
+/** Advisory privé (lisible par les mainteneurs), seule trace accessible hors du poste local. */
+const INCIDENT_ADVISORY_URL =
+  "https://github.com/DragosDreptate/the-playground/security/advisories/GHSA-8vjq-xhxv-9m5j";
 
 const VERDICTS: Record<SignInAbuseVerdict, { color: string; background: string; text: string }> = {
   ok: { color: "#166534", background: "#f0fdf4", text: "Rien à signaler." },
@@ -140,7 +142,7 @@ const VERDICTS: Record<SignInAbuseVerdict, { color: string; background: string; 
   alert: {
     color: "#991b1b",
     background: "#fef2f2",
-    text: `Activité suspecte. Si les détections BotID montent, le robot a contourné le blocage par signature ; sinon une autre attaque a peut-être commencé. Dossier : ${INCIDENT_DOC}.`,
+    text: `Activité suspecte. Si les détections BotID montent, le robot a contourné le blocage par signature ; sinon une autre attaque a peut-être commencé. Suivi : ${INCIDENT_ADVISORY_URL}`,
   },
 };
 

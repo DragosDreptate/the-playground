@@ -42,6 +42,47 @@ export async function fetchSignInAbuseReport(now: Date = new Date()): Promise<Si
   return { magicLinks, unfinishedAccounts, detections };
 }
 
+const ALL_UNAVAILABLE: SignInAbuseReport = {
+  magicLinks: null,
+  unfinishedAccounts: null,
+  detections: null,
+};
+
+/**
+ * Délai laissé à l'encadré. Le cron a 60 s (`maxDuration`) pour tout faire, dont
+ * ~7-12 s de rejeu du dashboard : au-delà de ce délai, l'encadré s'affiche
+ * « données incomplètes » et le rapport part quand même.
+ */
+export const SIGN_IN_ABUSE_DEADLINE_MS = 15_000;
+
+/**
+ * Point d'entrée du cron : ne lève jamais et rend la main avant `deadlineMs`.
+ * Sur échec ou dépassement, toutes les mesures sont `null` (« indisponible »).
+ */
+export async function collectSignInAbuseReport({
+  now = new Date(),
+  deadlineMs = SIGN_IN_ABUSE_DEADLINE_MS,
+}: { now?: Date; deadlineMs?: number } = {}): Promise<SignInAbuseReport> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<SignInAbuseReport>((resolve) => {
+    timer = setTimeout(() => {
+      Sentry.captureMessage(
+        `[cron] posthog-daily-report: encadré connexion abandonné après ${deadlineMs} ms`,
+        "warning"
+      );
+      resolve(ALL_UNAVAILABLE);
+    }, deadlineMs);
+  });
+  try {
+    return await Promise.race([fetchSignInAbuseReport(now), deadline]);
+  } catch (error) {
+    Sentry.captureException(error, { tags: { cron: "posthog-daily-report", source: "sign-in-abuse" } });
+    return ALL_UNAVAILABLE;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function magicLinkSubjects(): Promise<Set<string>> {
   const subjects = await Promise.all(
     routing.locales.map(async (locale) =>

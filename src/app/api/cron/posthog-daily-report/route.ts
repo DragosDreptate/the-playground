@@ -10,7 +10,7 @@ import {
 } from "./fetch-dashboard";
 import { buildReportHtml } from "./build-report-html";
 import { extractReportKpis } from "./extract-report-kpis";
-import { fetchSignInAbuseReport } from "./fetch-sign-in-abuse";
+import { collectSignInAbuseReport } from "./fetch-sign-in-abuse";
 import { buildSignInAbuseSlackLine } from "./sign-in-abuse";
 
 /**
@@ -66,12 +66,6 @@ async function handler(request: NextRequest) {
   const startedAt = Date.now();
 
   try {
-    // L'encadré « activité suspecte » est collecté en parallèle et ne doit
-    // jamais faire échouer le rapport (chaque source est déjà best-effort).
-    const signInAbusePromise = fetchSignInAbuseReport().catch((error) => {
-      Sentry.captureException(error, { tags: { cron: "posthog-daily-report", source: "sign-in-abuse" } });
-      return undefined;
-    });
     // Pas de force_refresh : on récupère les définitions de requêtes, qu'on
     // rejoue ensuite sur « hier » (le recalcul « today » du dashboard serait
     // jeté).
@@ -80,7 +74,11 @@ async function handler(request: NextRequest) {
     });
     await overrideDailyTilesToYesterday(dashboard);
     patchUniqueVisitors(dashboard);
-    const signInAbuse = await signInAbusePromise;
+    // Encadré « activité suspecte » collecté APRÈS le rejeu des tiles : sa
+    // requête HogQL ne s'ajoute pas aux requêtes PostHog simultanées (limite de
+    // concurrence, un refus ferait échouer le rapport). Ne lève jamais et rend
+    // la main en 15 s au plus.
+    const signInAbuse = await collectSignInAbuseReport();
     const html = buildReportHtml(dashboard, new Date(), "day", signInAbuse);
 
     const resend = createSafeResend(process.env.AUTH_RESEND_KEY);
@@ -102,7 +100,7 @@ async function handler(request: NextRequest) {
       newVisitors: kpis.newVisitors,
       returningVisitors: kpis.returningVisitors,
       dashboardUrl: DASHBOARD_URL,
-      extraLine: signInAbuse ? buildSignInAbuseSlackLine(signInAbuse) : undefined,
+      extraLine: buildSignInAbuseSlackLine(signInAbuse),
     });
 
     const durationMs = Date.now() - startedAt;
