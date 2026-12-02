@@ -34,7 +34,26 @@ vi.mock("@/lib/posthog-server", () => ({
   getPosthogDistinctId: () => getPosthogDistinctId(),
 }));
 
-import { evaluateBotSignIn, getBotIdMode, isLikelyBot } from "../bot-protection";
+import {
+  evaluateBotSignIn,
+  getBotIdMode,
+  hasKnownBotSignature,
+  isLikelyBot,
+} from "../bot-protection";
+
+describe("hasKnownBotSignature", () => {
+  it.each([
+    ['"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/158.0.0.0 Safari/537.36"', true],
+    ['"Mozilla/5.0', true],
+    ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/158.0.0.0 Safari/537.36", false],
+    ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/27.2 Mobile Safari/604.1", false],
+    ['Mozilla/5.0 (X11; Linux) "quoted" Firefox/160', false],
+    ["unknown", false],
+    ["", false],
+  ])("should classer %j -> %s", (userAgent, expected) => {
+    expect(hasKnownBotSignature(userAgent)).toBe(expected);
+  });
+});
 
 describe("isLikelyBot (wrapper Vercel BotID)", () => {
   beforeEach(() => {
@@ -153,6 +172,7 @@ describe("evaluateBotSignIn (modes BotID + journalisation)", () => {
         "bot_detected",
         {
           provider: "google",
+          detector: "botid",
           mode: "enforce",
           blocked: true,
           locale: "fr",
@@ -222,6 +242,48 @@ describe("evaluateBotSignIn (modes BotID + journalisation)", () => {
 
       expect(result).toEqual({ shouldBlock: false });
       expect(captureServerEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given une signature de robot connue (user-agent entre guillemets)", () => {
+    const BOT_USER_AGENT =
+      '"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"';
+
+    beforeEach(() => {
+      getRequestObservability.mockResolvedValue({
+        user_agent: BOT_USER_AGENT,
+        referer: "https://the-playground.fr/en/auth/sign-in",
+      });
+    });
+
+    it.each(["enforce", "observe", "off"] as const)(
+      "should bloquer en mode %s sans appeler BotID",
+      async (mode) => {
+        process.env.BOTID_MODE = mode;
+
+        const result = await evaluateBotSignIn({ provider: "resend", email: "victim@example.com" });
+
+        expect(result).toEqual({ shouldBlock: true });
+        expect(checkBotId).not.toHaveBeenCalled();
+      }
+    );
+
+    it("should émettre bot_detected avec detector=signature et blocked=true, même en mode observe", async () => {
+      process.env.BOTID_MODE = "observe";
+
+      await evaluateBotSignIn({ provider: "resend", email: "victim@example.com" });
+
+      expect(captureServerEvent).toHaveBeenCalledWith(
+        "ph-distinct-123",
+        "bot_detected",
+        expect.objectContaining({
+          provider: "resend",
+          detector: "signature",
+          mode: "observe",
+          blocked: true,
+          email_domain: "example.com",
+        })
+      );
     });
   });
 
