@@ -144,6 +144,8 @@ export async function notifySlackTrafficReport(params: {
   dashboardUrl: string;
   newVisitors?: number | null;
   returningVisitors?: number | null;
+  /** Ligne mrkdwn ajoutée sous le résumé (ex. activité suspecte à la connexion). */
+  extraLine?: string;
 }): Promise<void> {
   const breakdown =
     params.newVisitors != null && params.returningVisitors != null
@@ -155,6 +157,9 @@ export async function notifySlackTrafficReport(params: {
     blocks: [
       { type: "header", text: { type: "plain_text", text: `📊 ${params.dashboardName}`, emoji: true } },
       { type: "section", text: { type: "mrkdwn", text: summary } },
+      ...(params.extraLine
+        ? [{ type: "section" as const, text: { type: "mrkdwn" as const, text: params.extraLine } }]
+        : []),
       { type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: "Ouvrir le dashboard" }, url: params.dashboardUrl }] },
     ],
   });

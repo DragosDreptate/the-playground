@@ -10,6 +10,8 @@ import {
 } from "./fetch-dashboard";
 import { buildReportHtml } from "./build-report-html";
 import { extractReportKpis } from "./extract-report-kpis";
+import { collectSignInAbuseReport } from "./fetch-sign-in-abuse";
+import { buildSignInAbuseSlackLine } from "./sign-in-abuse";
 
 /**
  * GET /api/cron/posthog-daily-report
@@ -72,7 +74,12 @@ async function handler(request: NextRequest) {
     });
     await overrideDailyTilesToYesterday(dashboard);
     patchUniqueVisitors(dashboard);
-    const html = buildReportHtml(dashboard);
+    // Encadré « activité suspecte » collecté APRÈS le rejeu des tiles : sa
+    // requête HogQL ne s'ajoute pas aux requêtes PostHog simultanées (limite de
+    // concurrence, un refus ferait échouer le rapport). Ne lève jamais et rend
+    // la main en 15 s au plus.
+    const signInAbuse = await collectSignInAbuseReport();
+    const html = buildReportHtml(dashboard, new Date(), "day", signInAbuse);
 
     const resend = createSafeResend(process.env.AUTH_RESEND_KEY);
     await resend.emails.send({
@@ -93,6 +100,7 @@ async function handler(request: NextRequest) {
       newVisitors: kpis.newVisitors,
       returningVisitors: kpis.returningVisitors,
       dashboardUrl: DASHBOARD_URL,
+      extraLine: buildSignInAbuseSlackLine(signInAbuse),
     });
 
     const durationMs = Date.now() - startedAt;
