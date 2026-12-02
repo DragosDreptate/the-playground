@@ -10,6 +10,8 @@ import {
 } from "./fetch-dashboard";
 import { buildReportHtml } from "./build-report-html";
 import { extractReportKpis } from "./extract-report-kpis";
+import { fetchSignInAbuseReport } from "./fetch-sign-in-abuse";
+import { buildSignInAbuseSlackLine } from "./sign-in-abuse";
 
 /**
  * GET /api/cron/posthog-daily-report
@@ -64,6 +66,12 @@ async function handler(request: NextRequest) {
   const startedAt = Date.now();
 
   try {
+    // L'encadré « activité suspecte » est collecté en parallèle et ne doit
+    // jamais faire échouer le rapport (chaque source est déjà best-effort).
+    const signInAbusePromise = fetchSignInAbuseReport().catch((error) => {
+      Sentry.captureException(error, { tags: { cron: "posthog-daily-report", source: "sign-in-abuse" } });
+      return undefined;
+    });
     // Pas de force_refresh : on récupère les définitions de requêtes, qu'on
     // rejoue ensuite sur « hier » (le recalcul « today » du dashboard serait
     // jeté).
@@ -72,7 +80,8 @@ async function handler(request: NextRequest) {
     });
     await overrideDailyTilesToYesterday(dashboard);
     patchUniqueVisitors(dashboard);
-    const html = buildReportHtml(dashboard);
+    const signInAbuse = await signInAbusePromise;
+    const html = buildReportHtml(dashboard, new Date(), "day", signInAbuse);
 
     const resend = createSafeResend(process.env.AUTH_RESEND_KEY);
     await resend.emails.send({
@@ -93,6 +102,7 @@ async function handler(request: NextRequest) {
       newVisitors: kpis.newVisitors,
       returningVisitors: kpis.returningVisitors,
       dashboardUrl: DASHBOARD_URL,
+      extraLine: signInAbuse ? buildSignInAbuseSlackLine(signInAbuse) : undefined,
     });
 
     const durationMs = Date.now() - startedAt;

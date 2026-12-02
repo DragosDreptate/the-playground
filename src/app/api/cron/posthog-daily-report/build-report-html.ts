@@ -5,6 +5,7 @@ import type {
   PosthogInsight,
   PosthogSeries,
 } from "./fetch-dashboard";
+import { buildSignInAbuseSection, type SignInAbuseReport } from "./sign-in-abuse";
 
 /**
  * Pure HTML builder for the traffic report (daily or weekly).
@@ -127,7 +128,9 @@ function formatTimestamp(date: Date): string {
 export function buildReportHtml(
   dashboard: PosthogDashboard,
   generatedAt: Date = new Date(),
-  period: ReportPeriod = "day"
+  period: ReportPeriod = "day",
+  /** Encadré « Connexion : activité suspecte », inséré après les chiffres clés (rapport quotidien). */
+  signInAbuse?: SignInAbuseReport
 ): string {
   // ─── Pageviews + unique visitors ───────────────────────────
   const pvInsight = findInsightByPrefix(dashboard, INSIGHT_PREFIXES.pageviews);
@@ -304,6 +307,7 @@ export function buildReportHtml(
 </table>
 ${newVisitorsBlock}
 </td></tr>
+${signInAbuse ? buildSignInAbuseSection(signInAbuse) : ""}
 
 <tr><td style="padding:32px 32px 0 32px;">
 <h2 style="margin:0 0 8px 0;font-size:16px;font-weight:700;color:#1a1a1a;text-transform:uppercase;letter-spacing:1px;">Interactions clés</h2>
