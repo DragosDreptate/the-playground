@@ -179,14 +179,15 @@ async function countUnfinishedAccounts(window: ParisDayWindow): Promise<number |
  * Une agrégation sans GROUP BY renvoie toujours une ligne : une réponse vide
  * signale donc un échec de `queryPostHog` (fail-soft), pas une journée calme.
  * Les littéraux de date HogQL sont lus dans le fuseau du projet (Europe/Paris).
- * Un `bot_detected` sans `detector` date d'avant l'ajout du blocage par
- * signature : c'est une détection BotID.
+ * `blocked` compte les refus sans BotID (`signature`, `direct_endpoint`). Un
+ * `bot_detected` sans `detector` date d'avant l'ajout de ce champ : c'est une
+ * détection BotID.
  */
 async function fetchDetections(window: ParisDayWindow): Promise<SignInAbuseReport["detections"]> {
   const rows = await queryPostHog(`
     SELECT
-      countIf(properties.detector = 'signature'),
-      countIf(properties.detector IS NULL OR properties.detector != 'signature')
+      countIf(properties.detector IN ('signature', 'direct_endpoint')),
+      countIf(properties.detector IS NULL OR properties.detector = 'botid')
     FROM events
     WHERE event = 'bot_detected'
       AND properties.provider = 'resend'
@@ -195,7 +196,7 @@ async function fetchDetections(window: ParisDayWindow): Promise<SignInAbuseRepor
   `);
   const row = rows[0];
   if (!Array.isArray(row)) return null;
-  const [signature, botid] = row.map(Number);
-  if (!Number.isFinite(signature) || !Number.isFinite(botid)) return null;
-  return { signature, botid };
+  const [blocked, botid] = row.map(Number);
+  if (!Number.isFinite(blocked) || !Number.isFinite(botid)) return null;
+  return { blocked, botid };
 }

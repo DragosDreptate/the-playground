@@ -181,7 +181,7 @@ describe("fetchSignInAbuseReport", () => {
       expect(report).toEqual({
         magicLinks: { sent: 0, toUnknownAddresses: 0 },
         unfinishedAccounts: 0,
-        detections: { signature: 2, botid: 0 },
+        detections: { blocked: 2, botid: 0 },
       });
       expect(captureMessage).not.toHaveBeenCalled();
     });
@@ -197,10 +197,10 @@ describe("fetchSignInAbuseReport", () => {
   describe("détections PostHog", () => {
     beforeEach(() => fetchMock.mockResolvedValue(resendPage([], false)));
 
-    it("should lire signature et BotID sur la journée à Paris", async () => {
+    it("should lire tentatives bloquées et BotID sur la journée à Paris", async () => {
       queryPostHog.mockResolvedValue([[12, 3]]);
       const report = await fetchSignInAbuseReport(NOW);
-      expect(report.detections).toEqual({ signature: 12, botid: 3 });
+      expect(report.detections).toEqual({ blocked: 12, botid: 3 });
       const hogql = String(queryPostHog.mock.calls[0][0]);
       expect(hogql).toContain("timestamp >= '2026-12-01 00:00:00'");
       expect(hogql).toContain("timestamp < '2026-12-02 00:00:00'");

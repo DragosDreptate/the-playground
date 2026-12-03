@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { checkBotId } from "botid/server";
 import { after } from "next/server";
 import { getLocale } from "next-intl/server";
+import { resolveBlockedSignInDistinctId } from "@/lib/auth/blocked-sign-in";
 import { getRequestObservability } from "@/lib/auth/request-observability";
 import { captureServerEvent, getPosthogDistinctId } from "@/lib/posthog-server";
 
@@ -68,8 +69,28 @@ export function hasKnownBotSignature(userAgent: string): boolean {
   return userAgent.startsWith('"');
 }
 
-/** Ce qui a classé la requête comme bot, journalisé dans `bot_detected`. */
-type BotDetector = "signature" | "botid";
+/**
+ * Ce qui a classé la requête comme bot, journalisé dans `bot_detected` :
+ * - `signature` : signature de robot connue (`hasKnownBotSignature`) ;
+ * - `direct_endpoint` : demande de lien magique hors de notre formulaire ;
+ * - `botid` : Vercel BotID.
+ */
+type BotDetector = "signature" | "direct_endpoint" | "botid";
+
+/**
+ * Journalise une demande de lien magique refusée parce qu'elle n'est pas
+ * passée par notre formulaire (appel direct de `/api/auth/signin/resend`, cf.
+ * `sign-in-form-origin.ts`). Le refus lui-même est fait par l'appelant.
+ */
+export async function recordDirectMagicLinkRequest(input: { email?: string }): Promise<void> {
+  await recordBotDetection({
+    provider: "resend",
+    ...input,
+    mode: getBotIdMode(),
+    detector: "direct_endpoint",
+    blocked: true,
+  });
+}
 
 /**
  * Refuse une requête qui porte une signature de robot connue : journalise la
@@ -157,6 +178,7 @@ async function recordBotDetection(input: {
       getPosthogDistinctId(),
     ]);
 
+    const emailDomain = input.email ? (input.email.split("@")[1] ?? "unknown") : undefined;
     const properties = {
       provider: input.provider,
       detector: input.detector,
@@ -165,18 +187,17 @@ async function recordBotDetection(input: {
       locale,
       user_agent,
       referer,
-      ...(input.email
-        ? { email_domain: input.email.split("@")[1] ?? "unknown" }
-        : {}),
+      ...(emailDomain ? { email_domain: emailDomain } : {}),
     };
 
-    after(() =>
-      captureServerEvent(
-        distinctId ?? input.email ?? "anonymous_bot",
-        "bot_detected",
-        properties
-      )
-    );
+    // Sans cookie PostHog (robot, appel direct de l'endpoint), on regroupe par
+    // domaine comme pour `sign_in_blocked` : jamais l'adresse d'un tiers comme
+    // identifiant, et une seule person par domaine quel que soit le volume.
+    const eventDistinctId = emailDomain
+      ? resolveBlockedSignInDistinctId(distinctId, emailDomain)
+      : (distinctId ?? "anonymous_bot");
+
+    after(() => captureServerEvent(eventDistinctId, "bot_detected", properties));
   } catch (error) {
     Sentry.captureException(error);
   }
