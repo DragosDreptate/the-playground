@@ -54,19 +54,26 @@ describe("recordDirectMagicLinkRequest (demande de lien hors formulaire)", () =>
     getRequestObservability.mockResolvedValue({ user_agent: "curl/8.7.1", referer: "unknown" });
   });
 
-  it("should journaliser un blocage detector=direct_endpoint sur le lien magique", async () => {
-    await recordDirectMagicLinkRequest({ email: "victim@example.com" });
-    expect(captureServerEvent).toHaveBeenCalledWith(
-      "victim@example.com",
-      "bot_detected",
-      expect.objectContaining({
-        provider: "resend",
-        detector: "direct_endpoint",
-        blocked: true,
-        email_domain: "example.com",
-        user_agent: "curl/8.7.1",
-      })
-    );
+  describe("given une demande d'envoi arrivée hors du formulaire (sans cookie PostHog)", () => {
+    it("should journaliser un blocage detector=direct_endpoint, regroupé par domaine", async () => {
+      await recordDirectMagicLinkRequest({ email: "victim@example.com" });
+      expect(captureServerEvent).toHaveBeenCalledWith(
+        "blocked:example.com",
+        "bot_detected",
+        expect.objectContaining({
+          provider: "resend",
+          detector: "direct_endpoint",
+          blocked: true,
+          email_domain: "example.com",
+          user_agent: "curl/8.7.1",
+        })
+      );
+    });
+
+    it("should ne jamais utiliser l'adresse du tiers comme identifiant PostHog", async () => {
+      await recordDirectMagicLinkRequest({ email: "victim@example.com" });
+      expect(captureServerEvent).not.toHaveBeenCalledWith("victim@example.com", expect.anything(), expect.anything());
+    });
   });
 });
 
@@ -93,7 +100,7 @@ describe("blockKnownBotSignature (formulaire et appel direct de l'endpoint Auth.
         blockKnownBotSignature({ provider: "resend", email: "victim@example.com" })
       ).resolves.toBe(true);
       expect(captureServerEvent).toHaveBeenCalledWith(
-        "victim@example.com",
+        "blocked:example.com",
         "bot_detected",
         expect.objectContaining({ detector: "signature", blocked: true, email_domain: "example.com" })
       );
@@ -368,11 +375,11 @@ describe("evaluateBotSignIn (modes BotID + journalisation)", () => {
       getPosthogDistinctId.mockResolvedValue(null);
     });
 
-    it("should retomber sur l'email comme distinct_id si disponible", async () => {
+    it("should regrouper par domaine de l'email, jamais l'adresse complète", async () => {
       await evaluateBotSignIn({ provider: "resend", email: "spammer@ibymail.com" });
 
       expect(captureServerEvent).toHaveBeenCalledWith(
-        "spammer@ibymail.com",
+        "blocked:ibymail.com",
         "bot_detected",
         expect.any(Object)
       );

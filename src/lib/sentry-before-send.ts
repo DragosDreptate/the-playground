@@ -19,9 +19,11 @@ const DELIBERATE_AUTH_CONTEXT = "auth";
  * Deux cas dropés :
  *  1. Toute exception **AccessDenied** (auto-capture brute du SDK OU re-capture
  *     du hook `logger.error`), car un AccessDenied ne vient QUE d'un `return
- *     false` du callback signIn (blocklist / domaine jetable) — désormais capté
- *     délibérément AVEC identité par `reportRejectedSignIn`. L'exception anonyme
- *     est donc un pur doublon, qu'elle porte ou non le tag `context: auth`.
+ *     false` du callback signIn, et chacun est déjà journalisé délibérément :
+ *     blocklist / domaine jetable via `reportRejectedSignIn` (Sentry, avec
+ *     identité), signature de robot / appel direct de l'endpoint du lien magique
+ *     via `bot_detected` (PostHog seul). L'exception anonyme est donc un pur
+ *     doublon, qu'elle porte ou non le tag `context: auth`.
  *  2. Les autres rejets attendus auto-captés par le SDK (ex. Verification d'un
  *     token expiré) SANS tag délibéré.
  *

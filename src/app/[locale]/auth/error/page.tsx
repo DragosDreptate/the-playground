@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import {
   AUTH_ERROR_VERIFICATION,
   classifyAuthError,
+  isAlwaysDuplicateRejectionCode,
   normalizeAuthErrorCode,
 } from "@/lib/auth/error-kinds";
 import { getRequestObservability } from "@/lib/auth/request-observability";
@@ -50,7 +51,11 @@ export default async function AuthErrorPage({ searchParams }: Props) {
     }
   }
 
-  if (error) {
+  // Un refus du callback signIn (AccessDenied) est déjà journalisé là où il est
+  // décidé (reportRejectedSignIn ou bot_detected) : le recapturer ici à chaque
+  // visite ferait un événement Sentry par tentative d'un robot qui suit la
+  // redirection.
+  if (error && !isAlwaysDuplicateRejectionCode(code)) {
     Sentry.captureMessage(`auth-error-page: ${code}`, {
       level: "warning",
       tags: {

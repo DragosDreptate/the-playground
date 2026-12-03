@@ -286,8 +286,23 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
   callbacks: {
     async signIn({ user, account, profile, email }) {
+      // Demande d'envoi du lien qui ne vient pas de notre formulaire = appel
+      // direct de `/api/auth/signin/resend`, que l'application n'utilise jamais
+      // (cf. sign-in-form-origin.ts). En tête : contrôle sans IO, et un appel
+      // direct ne doit déclencher aucune autre journalisation (alerte Sentry par
+      // domaine jetable, notamment). `verificationRequest` ne vaut true qu'à la
+      // demande d'envoi : le clic sur le lien (callback) n'est jamais concerné.
+      if (
+        account?.provider === "resend" &&
+        email?.verificationRequest &&
+        !isFromSignInForm()
+      ) {
+        await recordDirectMagicLinkRequest({ email: user.email ?? undefined });
+        return false;
+      }
+
       // Anti-abus : refuse la connexion des acteurs malveillants connus
-      // (identité OAuth ou email blocklistés), avant toute autre logique.
+      // (identité OAuth ou email blocklistés).
       const blockMatch = await checkBlockedSignIn(
         user.email,
         account?.providerAccountId
@@ -304,8 +319,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // Domaines jetables : pour le magic link, ce callback s'exécute AVANT la
       // génération du token et l'envoi (cf. @auth/core sendToken). Un `return
       // false` ici devient un AccessDenied propre (pas de token orphelin, erreur
-      // classée "expected" côté Sentry), et couvre l'appel direct de l'endpoint
-      // `/api/auth/signin/resend` que la server action ne protège pas.
+      // classée "expected" côté Sentry). Doublon voulu du contrôle de la server
+      // action, au plus près de l'envoi.
       if (
         account?.provider === "resend" &&
         user.email &&
@@ -318,11 +333,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         return false;
       }
 
-      // Signature de robot connue : même raison que ci-dessus, couvrir l'appel
-      // direct de `/api/auth/signin/resend`. Journalisée en `bot_detected`
-      // (PostHog) et non via reportRejectedSignIn, dont l'alerte Sentry par
-      // domaine ferait une avalanche face à un robot qui change d'adresse à
-      // chaque requête.
+      // Signature de robot connue : doublon voulu du contrôle de la server action
+      // (evaluateBotSignIn), au plus près de l'envoi. Journalisée en
+      // `bot_detected` (PostHog) et non via reportRejectedSignIn, dont l'alerte
+      // Sentry par domaine ferait une avalanche face à un robot qui change
+      // d'adresse à chaque requête.
       if (
         account?.provider === "resend" &&
         (await blockKnownBotSignature({
@@ -330,19 +345,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           email: user.email ?? undefined,
         }))
       ) {
-        return false;
-      }
-
-      // Demande d'envoi du lien qui ne vient pas de notre formulaire = appel
-      // direct de `/api/auth/signin/resend`, que l'application n'utilise jamais
-      // (cf. sign-in-form-origin.ts). `verificationRequest` ne vaut true qu'à la
-      // demande d'envoi : le clic sur le lien (callback) n'est jamais concerné.
-      if (
-        account?.provider === "resend" &&
-        email?.verificationRequest &&
-        !isFromSignInForm()
-      ) {
-        await recordDirectMagicLinkRequest({ email: user.email ?? undefined });
         return false;
       }
 
