@@ -26,7 +26,11 @@ import {
   extractDomain,
   isDisposableEmailDomain,
 } from "@/lib/email/disposable-domains";
-import { blockKnownBotSignature } from "@/infrastructure/security/bot-protection";
+import {
+  blockKnownBotSignature,
+  recordDirectMagicLinkRequest,
+} from "@/infrastructure/security/bot-protection";
+import { isFromSignInForm } from "@/infrastructure/auth/sign-in-form-origin";
 
 // Validité du magic link. On le rend volontairement court (vs 24h par défaut
 // Auth.js) parce que le token est désormais réutilisable pendant cette fenêtre,
@@ -281,7 +285,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
   },
   callbacks: {
-    async signIn({ user, account, profile }) {
+    async signIn({ user, account, profile, email }) {
       // Anti-abus : refuse la connexion des acteurs malveillants connus
       // (identité OAuth ou email blocklistés), avant toute autre logique.
       const blockMatch = await checkBlockedSignIn(
@@ -326,6 +330,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           email: user.email ?? undefined,
         }))
       ) {
+        return false;
+      }
+
+      // Demande d'envoi du lien qui ne vient pas de notre formulaire = appel
+      // direct de `/api/auth/signin/resend`, que l'application n'utilise jamais
+      // (cf. sign-in-form-origin.ts). `verificationRequest` ne vaut true qu'à la
+      // demande d'envoi : le clic sur le lien (callback) n'est jamais concerné.
+      if (
+        account?.provider === "resend" &&
+        email?.verificationRequest &&
+        !isFromSignInForm()
+      ) {
+        await recordDirectMagicLinkRequest({ email: user.email ?? undefined });
         return false;
       }
 

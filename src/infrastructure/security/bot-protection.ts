@@ -68,8 +68,28 @@ export function hasKnownBotSignature(userAgent: string): boolean {
   return userAgent.startsWith('"');
 }
 
-/** Ce qui a classé la requête comme bot, journalisé dans `bot_detected`. */
-type BotDetector = "signature" | "botid";
+/**
+ * Ce qui a classé la requête comme bot, journalisé dans `bot_detected` :
+ * - `signature` : signature de robot connue (`hasKnownBotSignature`) ;
+ * - `direct_endpoint` : demande de lien magique hors de notre formulaire ;
+ * - `botid` : Vercel BotID.
+ */
+type BotDetector = "signature" | "direct_endpoint" | "botid";
+
+/**
+ * Journalise une demande de lien magique refusée parce qu'elle n'est pas
+ * passée par notre formulaire (appel direct de `/api/auth/signin/resend`, cf.
+ * `sign-in-form-origin.ts`). Le refus lui-même est fait par l'appelant.
+ */
+export async function recordDirectMagicLinkRequest(input: { email?: string }): Promise<void> {
+  await recordBotDetection({
+    provider: "resend",
+    ...input,
+    mode: getBotIdMode(),
+    detector: "direct_endpoint",
+    blocked: true,
+  });
+}
 
 /**
  * Refuse une requête qui porte une signature de robot connue : journalise la

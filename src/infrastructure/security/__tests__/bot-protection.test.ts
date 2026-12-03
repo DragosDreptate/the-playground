@@ -40,7 +40,35 @@ import {
   getBotIdMode,
   hasKnownBotSignature,
   isLikelyBot,
+  recordDirectMagicLinkRequest,
 } from "../bot-protection";
+
+describe("recordDirectMagicLinkRequest (demande de lien hors formulaire)", () => {
+  beforeEach(() => {
+    captureServerEvent.mockReset();
+    getLocale.mockReset();
+    getPosthogDistinctId.mockReset();
+    getRequestObservability.mockReset();
+    getLocale.mockResolvedValue("en");
+    getPosthogDistinctId.mockResolvedValue(null);
+    getRequestObservability.mockResolvedValue({ user_agent: "curl/8.7.1", referer: "unknown" });
+  });
+
+  it("should journaliser un blocage detector=direct_endpoint sur le lien magique", async () => {
+    await recordDirectMagicLinkRequest({ email: "victim@example.com" });
+    expect(captureServerEvent).toHaveBeenCalledWith(
+      "victim@example.com",
+      "bot_detected",
+      expect.objectContaining({
+        provider: "resend",
+        detector: "direct_endpoint",
+        blocked: true,
+        email_domain: "example.com",
+        user_agent: "curl/8.7.1",
+      })
+    );
+  });
+});
 
 describe("blockKnownBotSignature (formulaire et appel direct de l'endpoint Auth.js)", () => {
   beforeEach(() => {

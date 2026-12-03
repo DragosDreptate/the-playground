@@ -95,13 +95,15 @@ export function resolveAuthErrorCode(
 
 /**
  * Codes dont l'exception auto-captée (SDK ou hook logger.error) est TOUJOURS un
- * doublon d'une capture délibérée portant l'identité (`reportRejectedSignIn`),
+ * doublon d'une capture délibérée (`reportRejectedSignIn` ou `bot_detected`),
  * donc à droper même si taggée `context: auth`.
  *
  * `AccessDenied` : seul moyen pour `@auth/core` de signaler un refus du callback
- * signIn (`return false`), et nos deux seuls `return false` (blocklist + domaine
- * jetable) journalisent l'identité via `reportRejectedSignIn`. Source unique de
- * vérité ici plutôt qu'un littéral disséminé dans le `beforeSend`.
+ * signIn (`return false`). Chacun de nos `return false` journalise déjà le refus :
+ * blocklist et domaine jetable via `reportRejectedSignIn` (Sentry + PostHog),
+ * signature de robot et appel direct de l'endpoint du lien magique via
+ * `bot_detected` (PostHog seul, pour éviter une avalanche Sentry face à un robot).
+ * Source unique de vérité ici plutôt qu'un littéral disséminé dans le `beforeSend`.
  */
 const ALWAYS_DUPLICATE_REJECTION_CODES = new Set(["AccessDenied"]);
 

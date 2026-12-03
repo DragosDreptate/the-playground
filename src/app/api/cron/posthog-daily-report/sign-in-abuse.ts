@@ -25,7 +25,11 @@ export const SIGN_IN_ABUSE_ALERT_THRESHOLD = 5;
 export type SignInAbuseReport = {
   magicLinks: { sent: number; toUnknownAddresses: number } | null;
   unfinishedAccounts: number | null;
-  detections: { signature: number; botid: number } | null;
+  /**
+   * `blocked` : tentatives refusées sans BotID (signature de robot connue, ou
+   * appel direct de l'endpoint du lien magique). `botid` : détections BotID.
+   */
+  detections: { blocked: number; botid: number } | null;
 };
 
 export type SignInAbuseVerdict = "ok" | "alert" | "incomplete";
@@ -142,7 +146,7 @@ const VERDICTS: Record<SignInAbuseVerdict, { color: string; background: string; 
   alert: {
     color: "#991b1b",
     background: "#fef2f2",
-    text: `Activité suspecte. Si les détections BotID montent, le robot a contourné le blocage par signature ; sinon une autre attaque a peut-être commencé. Suivi : ${INCIDENT_ADVISORY_URL}`,
+    text: `Activité suspecte. Si les détections BotID montent, le robot a contourné nos blocages ; sinon une autre attaque a peut-être commencé. Suivi : ${INCIDENT_ADVISORY_URL}`,
   },
 };
 
@@ -157,7 +161,7 @@ export function buildSignInAbuseSection(report: SignInAbuseReport): string {
     ["Liens de connexion envoyés", report.magicLinks?.sent],
     ["dont vers des adresses sans compte", report.magicLinks?.toUnknownAddresses],
     ["Comptes créés, profil jamais complété", report.unfinishedAccounts],
-    ["Tentatives bloquées (signature du robot)", report.detections?.signature],
+    ["Tentatives bloquées (robot connu ou appel direct)", report.detections?.blocked],
     ["Détections BotID (connexion par email)", report.detections?.botid],
   ];
   const rowsHtml = rows
@@ -187,5 +191,5 @@ export function buildSignInAbuseSlackLine(report: SignInAbuseReport): string {
   const icon = verdict === "alert" ? "🚨" : "🛡️";
   const status =
     verdict === "alert" ? " · *activité suspecte*" : verdict === "incomplete" ? " · données incomplètes" : "";
-  return `${icon} Connexion : *${formatCount(report.magicLinks?.toUnknownAddresses)}* liens vers des adresses sans compte · *${formatCount(report.detections?.signature)}* bloqués (signature) · *${formatCount(report.detections?.botid)}* détections BotID${status}`;
+  return `${icon} Connexion : *${formatCount(report.magicLinks?.toUnknownAddresses)}* liens vers des adresses sans compte · *${formatCount(report.detections?.blocked)}* tentatives bloquées · *${formatCount(report.detections?.botid)}* détections BotID${status}`;
 }

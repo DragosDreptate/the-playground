@@ -12,7 +12,7 @@ import {
 const calmDay: SignInAbuseReport = {
   magicLinks: { sent: 4, toUnknownAddresses: 1 },
   unfinishedAccounts: 1,
-  detections: { signature: 0, botid: 0 },
+  detections: { blocked: 0, botid: 0 },
 };
 
 describe("parisYesterdayWindow", () => {
@@ -63,8 +63,8 @@ describe("signInAbuseVerdict", () => {
   it.each<[string, SignInAbuseReport, string]>([
     ["une journée calme", calmDay, "ok"],
     [
-      "des blocages par signature seuls (robot bloqué, rien de neuf)",
-      { ...calmDay, detections: { signature: 30, botid: 0 } },
+      "des tentatives bloquées seules (robot bloqué, rien de neuf)",
+      { ...calmDay, detections: { blocked: 30, botid: 0 } },
       "ok",
     ],
     [
@@ -77,7 +77,7 @@ describe("signInAbuseVerdict", () => {
       { ...calmDay, magicLinks: { sent: T - 1, toUnknownAddresses: T - 1 } },
       "ok",
     ],
-    [`${T} détections BotID`, { ...calmDay, detections: { signature: 0, botid: T } }, "alert"],
+    [`${T} détections BotID`, { ...calmDay, detections: { blocked: 0, botid: T } }, "alert"],
     ["Resend indisponible", { ...calmDay, magicLinks: null }, "incomplete"],
     ["la base indisponible", { ...calmDay, unfinishedAccounts: null }, "incomplete"],
     ["PostHog indisponible", { ...calmDay, detections: null }, "incomplete"],
@@ -96,7 +96,7 @@ describe("buildSignInAbuseSection", () => {
     const html = buildSignInAbuseSection({
       magicLinks: { sent: 4, toUnknownAddresses: 1 },
       unfinishedAccounts: 2,
-      detections: { signature: 7, botid: 0 },
+      detections: { blocked: 7, botid: 0 },
     });
     expect(html).toContain("Connexion : activité suspecte");
     expect(html).toContain("Rien à signaler.");
@@ -112,7 +112,7 @@ describe("buildSignInAbuseSection", () => {
   });
 
   it("should pointer vers l'advisory de suivi en cas d'alerte", () => {
-    const html = buildSignInAbuseSection({ ...calmDay, detections: { signature: 0, botid: 12 } });
+    const html = buildSignInAbuseSection({ ...calmDay, detections: { blocked: 0, botid: 12 } });
     expect(html).toContain("Activité suspecte");
     expect(html).toContain("GHSA-8vjq-xhxv-9m5j");
   });
@@ -121,12 +121,12 @@ describe("buildSignInAbuseSection", () => {
 describe("buildSignInAbuseSlackLine", () => {
   it("should résumer la journée sans alerte", () => {
     expect(buildSignInAbuseSlackLine(calmDay)).toBe(
-      "🛡️ Connexion : *1* liens vers des adresses sans compte · *0* bloqués (signature) · *0* détections BotID"
+      "🛡️ Connexion : *1* liens vers des adresses sans compte · *0* tentatives bloquées · *0* détections BotID"
     );
   });
 
   it("should signaler l'alerte", () => {
-    const line = buildSignInAbuseSlackLine({ ...calmDay, detections: { signature: 0, botid: 9 } });
+    const line = buildSignInAbuseSlackLine({ ...calmDay, detections: { blocked: 0, botid: 9 } });
     expect(line.startsWith("🚨")).toBe(true);
     expect(line).toContain("activité suspecte");
   });

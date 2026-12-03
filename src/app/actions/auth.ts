@@ -5,6 +5,7 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { getLocale } from "next-intl/server";
 import { signIn, signOut } from "@/infrastructure/auth/auth.config";
 import { evaluateBotSignIn } from "@/infrastructure/security/bot-protection";
+import { runFromSignInForm } from "@/infrastructure/auth/sign-in-form-origin";
 import { routing } from "@/i18n/routing";
 import { isValidEmail } from "@/lib/email";
 import { isDisposableEmailDomain } from "@/lib/email/disposable-domains";
@@ -92,10 +93,10 @@ export async function signInWithEmail(
   const callbackUrl = safeCallbackUrl(formData.get("callbackUrl") as string);
   if (callbackUrl) await setCallbackCookie(callbackUrl);
   try {
-    await signIn("resend", {
-      email,
-      redirectTo: await postSignInRedirectTo(callbackUrl),
-    });
+    const redirectTo = await postSignInRedirectTo(callbackUrl);
+    // Marque la demande comme venant du formulaire : le callback signIn refuse
+    // toute demande d'envoi qui ne la porte pas (appel direct de l'endpoint).
+    await runFromSignInForm(() => signIn("resend", { email, redirectTo }));
   } catch (error) {
     // Relance les erreurs spéciales Next.js (redirect, notFound) pour préserver le flow nominal.
     unstable_rethrow(error);
